@@ -16,7 +16,7 @@ const combo = (g, id) => g.state.combos.includes(id);
 // Aucun grain ne doit disparaître : tout est posé, en vol, porté, dissous ou dans un bloc.
 const accounted = (g) => {
   const w = g.world, s = w.sim;
-  const gone = s.s.reduce((n, v) => n + (v === GONE), 0);
+  const gone = s.s.reduce((n, v, i) => n + (v === GONE && s.t[i] !== 2), 0);
   const stored = w.puddles.reduce((n, p) => n + p.salt.length, 0) + w.blocks.reduce((n, b) => n + b.salt.length, 0) + (w.channel ? w.channel.flow.length : 0);
   assert.equal(gone, stored);
 };
@@ -124,7 +124,7 @@ test('la rigole conduit l’eau salée jusqu’au bol de sel', () => {
 });
 
 test('un bloc de sel se casse en tapant et rend son sel', () => {
-  const g = at(2, {}, { batch: 2 });
+  const g = at(2, {}, { batch: 3 });
   assert.equal(g.world.blocks.length, 2);
   const b = g.world.blocks[0];
   assert.ok(b.salt.length > 500);
@@ -189,6 +189,93 @@ test('un grain tombé contre un bol est quand même rangé à la fin', () => {
   }
   run(g, 9);
   assert.equal(s.done, s.N);
+  assert.ok(g.log.some((e) => e[0] === 'batchDone'));
+});
+
+const patch = (g, flag) => { // centre d'une plaque
+  const s = sim(g);
+  let x = 0, z = 0, n = 0, i = s.f.findIndex((f) => f & flag);
+  const x0 = s.x[i], z0 = s.z[i];
+  for (i = 0; i < s.N; i++) if (s.f[i] & flag && Math.hypot(s.x[i] - x0, s.z[i] - z0) < 3) { x += s.x[i]; z += s.z[i]; n++; }
+  return [x / n, z / n];
+};
+const matter = (id, levels) => at(2, levels, { matters: [id], blocks: 0 });
+
+test('sel humide : il décharge le ballon, le souffle le sèche', () => {
+  const g = matter('wet', { balloon: 3, blow: 2 }), [x, z] = patch(g, 2), before = sim(g).census().wet;
+  assert.ok(before > 2000, `humides : ${before}`);
+  g.world.setTool('balloon');
+  g.world.down(x, z); run(g, 1.5); g.world.up();
+  assert.ok(g.log.some((e) => e[0] === 'zap'));
+  assert.ok(g.world.player.balloon.held.length < 100);
+  g.world.setTool('blow');
+  for (let k = 0; k < 4; k++) stroke(g, [[x - 2, z - 2], [x + 2, z + 2]], 40);
+  assert.ok(sim(g).census().wet < before * 0.8);
+  assert.ok(g.state.known.includes('wet'));
+});
+
+test('poivre en grains : trop lourd pour le ballon, la cuillère le prend seul', () => {
+  const g = matter('corn', { balloon: 3, spoon: 1 }), s = sim(g);
+  g.world.setTool('balloon');
+  g.world.down(0, -1); run(g, 1.5);
+  assert.ok(g.world.player.balloon.held.length > 100);
+  assert.ok(g.world.player.balloon.held.every(([i]) => !s.f[i]));
+  g.world.up();
+  g.world.setTool('spoon');
+  g.world.down(0, -1); run(g, 0.4);
+  const { held } = g.world.player.pan;
+  assert.ok(held.length > 30 && held.every(([i]) => s.f[i] & 4), `${held.length} portés`);
+  g.world.up();
+  stroke(g, [[-3, -3], [3, -3], [3, 1], [-3, 1]], 12);
+  assert.ok(g.state.known.includes('corn'));
+});
+
+test('riz : il boit les flaques, le tamis le retient et l’écarte', () => {
+  const g = matter('rice', { water: 1, sieve: 2 }), before = sim(g).census().rice;
+  g.world.setTool('water');
+  g.world.down(0, -1); run(g, 1.3); g.world.up(); run(g, 1);
+  assert.ok(g.log.some((e) => e[0] === 'drink'));
+  run(g, 4);
+  accounted(g);
+  g.world.setTool('sieve');
+  for (let k = 0; k < 3; k++) stroke(g, Array.from({ length: 30 }, (_, q) => [(q % 2 ? 1 : -1), -2 + k * 2]), 16);
+  run(g, 3);
+  assert.ok(sim(g).census().rice < before * 0.6, `riz : ${sim(g).census().rice} sur ${before}`);
+  assert.equal(sim(g).bad[2], 0);
+  assert.ok(g.state.known.includes('rice'));
+  accounted(g);
+});
+
+test('huile : ballon et eau n’y peuvent rien, le savon la dissout sans eau', () => {
+  const g = matter('oil', { balloon: 3, soap: 1 }), [x, z] = patch(g, 1), before = sim(g).census().oil;
+  g.world.setTool('soap');
+  g.world.down(x, z); g.world.up();
+  assert.ok(sim(g).census().oil < before * 0.8, `gras : ${sim(g).census().oil} sur ${before}`);
+  assert.ok(g.state.known.includes('oil'));
+});
+
+test('les matières restantes sont sauvegardées, et un ancien tas entamé n’en reçoit pas', () => {
+  const g = matter('oil', { soap: 1 }), [x, z] = patch(g, 1);
+  g.world.setTool('soap');
+  g.world.down(x, z); g.world.up();
+  const { oil } = sim(g).census();
+  g.save();
+  assert.ok(sim(new Game(g.storage)).census().oil <= oil);
+  const old = at(2, {}, { batch: 4, done: { good: [900, 900], bad: [0, 0] } });
+  assert.deepEqual(old.state.matters, []);
+});
+
+test('le riz tombé dans un bol compte comme un intrus et n’empêche pas de finir', () => {
+  const g = at(2, {}, { matters: ['rice'], blocks: 0, done: { good: [9000, 9000], bad: [0, 0] } });
+  const s = sim(g);
+  let n = 0;
+  for (let i = 0; i < s.N && n < 50; i++) if (s.t[i] === 2 && ++n) s.throwToBowl(i, 0, 1);
+  run(g, 2);
+  assert.equal(s.bad[2], 50);
+  Object.assign(g.world, { ending: 1, endTime: 0 });
+  g.world.sweep();
+  run(g, 9);
+  assert.equal(s.done, s.dots);
   assert.ok(g.log.some((e) => e[0] === 'batchDone'));
 });
 

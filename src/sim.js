@@ -3,6 +3,8 @@ export const GRAVITY = 42;
 export const PLATE = { x: 0, z: -1, r: 9, y: 4.4 };
 export const BOWLS = [{ x: -4.3, z: 12.3, r: 4.1 }, { x: 4.3, z: 12.3, r: 4.1 }]; // 0 poivre, 1 sel
 export const REST = 0, FLY = 1, HELD = 2, GONE = 3;
+// États d'un grain de sel ou de poivre, cumulables.
+export const OIL = 1, WET = 2, CORN = 4;
 export const Z_TABLE = 0, Z_PLATE = 1, Z_BOWL = 2, Z_BLOCK = 4; // bols : 2 et 3
 
 const X0 = -12, Z0 = -12, W = 24.2, D = 30;
@@ -11,7 +13,10 @@ export const bowlY = (r) => 0.4 + 2.6 * Math.pow(r / 4.1, 3);
 export const bowlAt = (x, z) => BOWLS.findIndex((b) => Math.hypot(x - b.x, z - b.z) < b.r);
 
 export class Sim {
-  constructor(count, grain = 1) {
+  // `dots` grains de sel et de poivre, puis `rice` grains de riz à écarter.
+  constructor(dots, grain = 1, rice = 0) {
+    const count = dots + rice;
+    this.dots = dots;
     this.N = count;
     this.grain = grain;
     this.CS = 0.18 * grain;
@@ -23,6 +28,7 @@ export class Sim {
     this.vx = f(); this.vy = f(); this.vz = f();
     this.jx = f(); this.jz = f(); this.age = f();
     this.t = new Uint8Array(count);
+    this.f = new Uint8Array(count);
     this.s = new Uint8Array(count).fill(GONE);
     this.c = new Int32Array(count);
     this.l = new Uint16Array(count);
@@ -37,7 +43,7 @@ export class Sim {
     this.queued = new Uint8Array(M);
     this.around = [1, -1, this.NX, -this.NX, this.NX + 1, this.NX - 1, -this.NX + 1, -this.NX - 1];
     this.good = [0, 0];
-    this.bad = [0, 0];
+    this.bad = [0, 0, 0];
     this.air = 0;
     this.airPepper = 0;
     this.onLand = () => {};
@@ -128,13 +134,13 @@ export class Sim {
   // Pose le tas. `done` reprend une partie : { good:[poivre, sel], bad:[poivre, sel] }.
   fill(done = { good: [0, 0], bad: [0, 0] }) {
     this.good = [0, 0];
-    this.bad = [0, 0];
+    this.bad = [0, 0, 0];
     const inBowl = [];
     for (let type = 0; type < 2; type++) {
       for (let k = 0; k < done.good[type]; k++) inBowl.push([type, type]);
       for (let k = 0; k < done.bad[type]; k++) inBowl.push([type, 1 - type]);
     }
-    const half = this.N >> 1, used = [0, 0];
+    const half = this.dots >> 1, used = [0, 0];
     for (let i = 0; i < this.N; i++) {
       const placed = inBowl[i];
       if (placed) {
@@ -145,9 +151,9 @@ export class Sim {
         (type === bowl ? this.good : this.bad)[type]++;
         continue;
       }
-      const left = this.N - i, pepperLeft = half - used[0];
-      this.t[i] = Math.random() * left < pepperLeft ? 0 : 1;
-      used[this.t[i]]++;
+      const left = this.dots - i, pepperLeft = half - used[0];
+      this.t[i] = i >= this.dots ? 2 : Math.random() * left < pepperLeft ? 0 : 1;
+      if (i < this.dots) used[this.t[i]]++;
       let c;
       do {
         const a = rnd(6.283), r = 5.6 * Math.pow(Math.random(), 0.72) * (1 + 0.1 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5));
@@ -208,11 +214,49 @@ export class Sim {
     }
   }
 
-  // Remonte le poivre au-dessus du sel dans une colonne.
+  // Mouille ou graisse le tas par plaques, jusqu'à `budget` grains.
+  stain(flag, budget = Infinity, patches = 3) {
+    const turn = rnd(6.283);
+    for (let k = 0; k < patches; k++) {
+      const a = turn + (k / patches) * 6.283, d = rnd(2, 3.6);
+      this.near(PLATE.x + Math.cos(a) * d, PLATE.z + Math.sin(a) * d, 2.1, (c) => {
+        if (this.zone[c] !== Z_PLATE) return;
+        for (let i = this.head[c]; i >= 0 && budget > 0; i = this.below[i]) {
+          if (this.t[i] === 2 || this.f[i]) continue;
+          this.f[i] = flag;
+          budget--;
+        }
+      });
+    }
+  }
+
+  // Transforme du poivre moulu en gros grains.
+  addCorns(count) {
+    for (let i = 0; i < this.dots && count > 0; i++) {
+      if (this.t[i] !== 0 || this.f[i] || this.s[i] !== REST || this.zone[this.c[i]] !== Z_PLATE) continue;
+      this.f[i] = CORN;
+      count--;
+    }
+  }
+
+  // Ce qui reste à traiter hors des bols, pour la sauvegarde.
+  census() {
+    const left = { wet: 0, oil: 0, corn: 0, rice: 0 };
+    for (let i = 0; i < this.N; i++) {
+      if (this.s[i] === REST && this.zone[this.c[i]] >= Z_BOWL) continue;
+      if (this.t[i] === 2) { if (this.s[i] !== GONE) left.rice++; continue; }
+      if (this.f[i] & OIL) left.oil++;
+      if (this.f[i] & WET) left.wet++;
+      if (this.f[i] & CORN) left.corn++;
+    }
+    return left;
+  }
+
+  // Remonte le poivre au-dessus du sel dans une colonne, les plus gros grains en premier.
   layer(c) {
-    const pepper = [], salt = [];
-    for (let i = this.head[c]; i >= 0; i = this.below[i]) (this.t[i] === 0 ? pepper : salt).push(i);
-    const order = pepper.concat(salt); // du haut vers le bas
+    const corns = [], pepper = [], salt = [];
+    for (let i = this.head[c]; i >= 0; i = this.below[i]) (this.t[i] !== 0 ? salt : this.f[i] & CORN ? corns : pepper).push(i);
+    const order = corns.concat(pepper, salt); // du haut vers le bas
     this.head[c] = order.length ? order[0] : -1;
     order.forEach((i, k) => {
       this.below[i] = k + 1 < order.length ? order[k + 1] : -1;
@@ -238,7 +282,7 @@ export class Sim {
   }
 
   get done() { return this.good[0] + this.good[1] + this.bad[0] + this.bad[1]; }
-  get purity() { const d = this.done; return d ? 1 - (this.bad[0] + this.bad[1]) / d : 1; }
+  get purity() { const d = this.done + this.bad[2]; return d ? 1 - (this.bad[0] + this.bad[1] + this.bad[2]) / d : 1; }
 
   step(dt) {
     this.relax(9000);
@@ -249,6 +293,10 @@ export class Sim {
         x[i] += (this.restX(i) - x[i]) * ease;
         y[i] += (this.restY(i) - y[i]) * ease;
         z[i] += (this.restZ(i) - z[i]) * ease;
+        if (this.t[i] === 2 && this.zone[c[i]] === Z_TABLE) { // le riz écarté disparaît
+          if ((this.age[i] += dt) > 0.5) { this.remove(i); s[i] = GONE; }
+          continue;
+        }
         // Un grain tombé sur la nappe revient dans l'assiette au bout de trois secondes.
         if (this.zone[c[i]] === Z_TABLE && (this.age[i] += dt) > 3 + (i % 50) * 0.05) {
           this.remove(i);

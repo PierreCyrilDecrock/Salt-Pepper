@@ -1,7 +1,7 @@
 // Règles du jeu sur la table : outils, combinaisons, blocs, écho et grain doré.
 // Ce fichier n'utilise ni le DOM ni three.js, pour pouvoir être testé seul.
-import { PEPPER, SALT, stats } from './config.js';
-import { Sim, PLATE, BOWLS, REST, FLY, HELD, GONE, Z_PLATE, Z_BOWL, Z_BLOCK, bowlAt, rnd } from './sim.js';
+import { PEPPER, SALT, RICE, stats } from './config.js';
+import { Sim, PLATE, BOWLS, REST, FLY, HELD, GONE, Z_PLATE, Z_BOWL, Z_BLOCK, OIL, WET, CORN, bowlAt, rnd } from './sim.js';
 
 const CARRIERS = { balloon: 'balloon', sieve: 'pan', spoon: 'pan' };
 const ECHOABLE = new Set(['finger', 'balloon', 'blow', 'tap', 'sieve', 'spoon', 'water', 'soap']);
@@ -19,18 +19,21 @@ class Hand {
     this.on = false;
     this.time = 0; // durée de l'appui en cours
     this.balloon = { x: 3, y: 9, z: -3, held: [], visible: false };
-    this.pan = { x: 0, y: 7, z: 4, held: [], visible: false, kind: 'sieve', shake: 0, dir: 0 };
+    this.pan = { x: 0, y: 7, z: 4, held: [], visible: false, kind: 'sieve', shake: 0, dir: 0, cornAt: -9 };
     this.puddle = null;
     this.tap = { last: -9, gap: 0, rhythm: 0 };
   }
 }
 
 export class World {
-  constructor(scale, { levels = {}, blocks = 0, done, emit = () => {} } = {}) {
+  constructor(scale, { levels = {}, blocks = 0, matters = [], rest = null, done, emit = () => {} } = {}) {
     this.scale = scale;
     this.levels = { finger: 1, ...levels };
     this.emit = emit;
-    this.sim = new Sim(scale.dots, scale.grain);
+    this.matters = matters;
+    const amount = (id, fraction) => (matters.includes(id) ? Math.round(rest ? rest[id] : scale.dots * fraction) : 0);
+    this.sim = new Sim(scale.dots, scale.grain, amount('rice', 0.08));
+    this.solved = { wet: 0, corn: 0, rice: 0, oil: 0 }; // grains traités avec le bon outil
     this.time = 0;
     this.player = new Hand(false);
     this.ghost = new Hand(true);
@@ -52,12 +55,22 @@ export class World {
     this.placeBlocks(blocks);
     this.sim.fill(done);
     this.fillBlocks();
+    this.sim.addCorns(amount('corn', 0.12));
+    if (matters.includes('wet')) this.sim.stain(WET, amount('wet', 1));
+    if (matters.includes('oil')) this.sim.stain(OIL, amount('oil', 1));
     this.sim.onSort = (type, ok) => this.emit('sort', type, ok);
     this.sim.onLand = (zone, type) => this.emit('land', zone, type);
     this.refresh();
   }
 
   refresh() { this.stats = stats(this.levels, this.scale.grain); }
+
+  // Compte les grains traités avec le bon outil : au-delà d'un seuil, la parade est trouvée.
+  solve(id, n) {
+    const before = this.solved[id], enough = this.sim.dots * 0.01;
+    this.solved[id] += n;
+    if (before < enough && this.solved[id] >= enough) this.emit('matter', id);
+  }
 
   // --- blocs de sel humide
   placeBlocks(count) {
@@ -79,7 +92,7 @@ export class World {
   fillBlocks() {
     const { sim } = this;
     if (!this.blocks.length) return;
-    const each = Math.round((sim.N * 0.1) / this.blocks.length);
+    const each = Math.round((sim.dots * 0.1) / this.blocks.length);
     let i = 0;
     for (const b of this.blocks) {
       for (; i < sim.N && b.salt.length < each; i++) {
@@ -188,7 +201,8 @@ export class World {
       const side = dx * -uz + dz * ux;
       while (sim.head[c] >= 0) {
         this.kick++;
-        sim.fly(sim.head[c], ux * s * 1.12 + uz * side * 2.6 + rnd(-0.8, 0.8), rnd(0.6, 3.2), uz * s * 1.12 - ux * side * 2.6 + rnd(-0.8, 0.8));
+        const i = sim.head[c], k = sim.f[i] & OIL ? 0.45 : 1; // un grain gras traîne
+        sim.fly(i, (ux * s * 1.12 + uz * side * 2.6) * k + rnd(-0.8, 0.8), rnd(0.6, 3.2) * k, (uz * s * 1.12 - ux * side * 2.6) * k + rnd(-0.8, 0.8));
       }
     });
   }
@@ -199,9 +213,11 @@ export class World {
     sim.near(x, z, this.stats.blow, (c) => {
       if (sim.zone[c] !== Z_PLATE) return;
       const layered = this.time - sim.sorted[c] < 5;
+      this.dry(c);
       let i = sim.head[c];
       for (let k = 0; i >= 0 && k < (layered ? 6 : 3); k++) {
         const next = sim.below[i], pepper = sim.t[i] === PEPPER;
+        if (sim.f[i] || sim.t[i] === RICE) { i = next; continue; } // trop gras ou trop lourd
         if (Math.random() < (pepper ? (layered ? 0.95 : 0.62) : layered ? 0.01 : 0.12)) {
           const f = pepper ? rnd(13, 24) : rnd(1.5, 4);
           sim.fly(i, ux * f + rnd(-2, 2), pepper ? rnd(6, 13) : rnd(1, 3), uz * f + rnd(-2, 2));
@@ -212,6 +228,25 @@ export class World {
       }
     });
     if (Math.random() < 0.8) this.emit('puff', x + rnd(-1.5, 1.5), 6, z + rnd(-1.5, 1.5), ux * 22, 2, uz * 22);
+  }
+
+  dry(c) {
+    const { sim } = this;
+    if (sim.head[c] < 0 || Math.random() > 0.5) return;
+    let n = 0;
+    for (let i = sim.head[c]; i >= 0; i = sim.below[i]) if (sim.f[i] & WET) { sim.f[i] &= ~WET; sim.y[i] += rnd(0.5); n++; }
+    if (n) { this.solve('wet', n); this.kick += n; }
+  }
+
+  // Retire l'huile autour d'un point. Renvoie le nombre de grains lavés.
+  wash(x, z, R) {
+    const { sim } = this;
+    let n = 0;
+    sim.near(x, z, R, (c) => {
+      for (let i = sim.head[c]; i >= 0; i = sim.below[i]) if (sim.f[i] & OIL) { sim.f[i] &= ~OIL; sim.y[i] += rnd(0.8); n++; }
+    });
+    if (n) this.solve('oil', n);
+    return n;
   }
 
   tapAt(h, x, z) {
@@ -235,11 +270,12 @@ export class World {
   soapAt(x, z) {
     const { sim } = this;
     const p = this.puddles.find((q) => Math.hypot(x - q.x, z - q.z) < q.r + 0.3);
-    if (!p) { this.emit('soap', x, z, 0); return; }
-    const R = p.r + 3.5, bowl = BOWLS[PEPPER], toBowl = Math.atan2(bowl.z - z, bowl.x - x), ids = [];
+    const R = p ? p.r + 3.5 : 2.6, washed = this.wash(x, z, R);
+    if (!p) { this.emit('soap', x, z, washed ? R : 0); return; }
+    const bowl = BOWLS[PEPPER], toBowl = Math.atan2(bowl.z - z, bowl.x - x), ids = [];
     sim.near(x, z, R, (c) => {
       if (sim.zone[c] !== Z_PLATE) return;
-      for (let i = sim.head[c]; i >= 0; i = sim.below[i]) if (sim.t[i] === PEPPER) ids.push(i);
+      for (let i = sim.head[c]; i >= 0; i = sim.below[i]) if (sim.t[i] === PEPPER && !(sim.f[i] & CORN)) ids.push(i);
     });
     for (const i of ids) {
       const dx = sim.x[i] - x, dz = sim.z[i] - z, a = Math.atan2(dz, dx) + rnd(-0.12, 0.12);
@@ -269,6 +305,7 @@ export class World {
     });
     const messy = Math.max(0, power - 1.25) * 0.5;
     for (const i of ids) {
+      if (sim.f[i] & OIL) continue;
       if (sim.t[i] === PEPPER) { if (Math.random() < 0.55 + power * 0.25) sim.throwToBowl(i, PEPPER, rnd(1, 1.75)); }
       else if (Math.random() < messy) sim.throwToBowl(i, PEPPER, rnd(1, 1.75));
       else if (Math.random() < 0.3) sim.fly(i, rnd(-2, 2), rnd(3, 9), rnd(-2, 2));
@@ -283,14 +320,18 @@ export class World {
       b.x += (h.x - b.x) * k;
       b.z += (h.z - b.z) * k;
       b.y += ((over >= 0 ? 6.4 : 7.1 + (h.on ? 0 : 1.2)) + (L.size - 1) - b.y) * Math.min(1, dt * 9);
-      if (h.on && over < 0 && b.held.length < L.cap) {
+      if (h.on && over < 0 && this.damp(b, L.r)) {
+        // Le sel humide prend la charge du ballon, qui lâche ses grains.
+        this.shed({ held: b.held, y: b.y - 1 }, b.held.length * dt * 4 + 0.5, () => true);
+        if (!(this.time - this.zapped < 1.5)) { this.zapped = this.time; this.emit('zap', b.x, b.z); }
+      } else if (h.on && over < 0 && b.held.length < L.cap) {
         let room = Math.min(L.cap - b.held.length, Math.ceil(L.cap * dt * 4));
         sim.near(b.x, b.z, L.r, (c, dx, dz, d) => {
           if (sim.zone[c] !== Z_PLATE || room <= 0) return;
           let i = sim.head[c];
           for (let q = 0; i >= 0 && q < 3; q++) {
             const next = sim.below[i];
-            if (sim.t[i] === PEPPER && Math.random() < 0.3 * (1 - (d / L.r) * 0.7)) {
+            if (sim.t[i] === PEPPER && !sim.f[i] && Math.random() < 0.3 * (1 - (d / L.r) * 0.7)) {
               this.stick(b, i, L); room--; this.kick++;
               break;
             }
@@ -305,7 +346,7 @@ export class World {
     if (this.time < this.blowUntil && b.held.length < L.cap) {
       const R2 = (L.r + 2.2) ** 2;
       for (let i = 0; i < sim.N && b.held.length < L.cap; i++) {
-        if (sim.s[i] !== FLY || sim.t[i] !== PEPPER) continue;
+        if (sim.s[i] !== FLY || sim.t[i] !== PEPPER || sim.f[i]) continue;
         if ((sim.x[i] - b.x) ** 2 + (sim.z[i] - b.z) ** 2 < R2 && sim.y[i] > PLATE.y + 0.6) {
           this.stick(b, i, L);
           if (++this.caught === 40) this.emit('combo', 'catch');
@@ -320,6 +361,19 @@ export class World {
       sim.y[i] += (b.y + oy * L.size - sim.y[i]) * e;
       sim.z[i] += (b.z + oz * L.size - sim.z[i]) * e;
     }
+  }
+
+  // Vrai si une bonne part de la surface sous le ballon est humide.
+  damp(b, R) {
+    if (!this.matters.includes('wet')) return false;
+    const { sim } = this;
+    let wet = 0, all = 0;
+    sim.near(b.x, b.z, R * 0.7, (c) => {
+      if (sim.zone[c] !== Z_PLATE || sim.head[c] < 0) return;
+      all++;
+      if (sim.f[sim.head[c]] & WET) wet++;
+    });
+    return wet > 6 && wet > all * 0.2;
   }
 
   stick(b, i, L) {
@@ -345,14 +399,17 @@ export class World {
       p.dir = dir;
     }
 
-    if (h.on && onPlate(p.x, p.z) && p.held.length < L.cap && p.shake < 0.2) {
+    const rice = sieve ? p.held.reduce((n, q) => n + (sim.t[q[0]] === RICE), 0) : 0, coarse = rice > 8 && rice > p.held.length * 0.02;
+    if (h.on && onPlate(p.x, p.z)) this.scoopFirst(p, L, sieve);
+    const cornsFirst = !sieve && this.time - p.cornAt < 0.6;
+    if (h.on && onPlate(p.x, p.z) && p.held.length < L.cap && (p.shake < 0.2 || coarse) && !cornsFirst) {
       let room = Math.min(L.cap - p.held.length, Math.ceil(L.cap * dt * 3));
       sim.near(p.x, p.z, L.r, (c) => {
         if (sim.zone[c] !== Z_PLATE) return;
         for (let q = 0; sim.head[c] >= 0 && q < 2 && room > 0; q++, room--) this.scoop(p, sim.head[c], L);
       });
     }
-    if (sieve && p.shake > 0.15) this.shed(p, p.held.length * dt * 3 * p.shake, (type) => type === SALT || Math.random() < 0.015);
+    if (sieve && p.shake > 0.15) this.shed(p, p.held.length * dt * 3 * p.shake, (type, i) => !(sim.f[i] & (OIL | CORN)) && (type === SALT || (type === PEPPER && (coarse || Math.random() < 0.015))));
     if (!sieve && speed > 24) {
       this.shed(p, p.held.length * dt * (speed - 24) * 0.06, () => true);
       this.kick += 5;
@@ -371,6 +428,26 @@ export class World {
     }
   }
 
+  // La cuillère prend d'abord les gros grains de poivre, et rien d'autre tant qu'il y en a.
+  // Le tamis prend d'abord le riz.
+  scoopFirst(p, L, sieve) {
+    if (!this.matters.includes(sieve ? 'rice' : 'corn')) return;
+    const { sim } = this;
+    let n = 0;
+    sim.near(p.x, p.z, L.r, (c) => {
+      if (sim.zone[c] !== Z_PLATE) return;
+      for (let i = sim.head[c], q = 0; i >= 0 && q < 16 && p.held.length < L.cap; q++) {
+        const next = sim.below[i];
+        if (sieve ? sim.t[i] === RICE : sim.f[i] & CORN) { this.scoop(p, i, L); n++; }
+        i = next;
+      }
+    });
+    this.kick += n;
+    if (sieve) return;
+    if (n) this.solve('corn', n);
+    if (n > 1) p.cornAt = this.time;
+  }
+
   scoop(p, i, L) {
     if (!this.sim.take(i, HELD)) return;
     const a = rnd(6.283), q = Math.sqrt(Math.random()), g = this.scale.grain;
@@ -384,7 +461,7 @@ export class World {
     let n = Math.floor(amount + Math.random());
     while (n-- > 0 && p.held.length) {
       const k = (Math.random() * p.held.length) | 0, i = p.held[k][0];
-      if (!keep(sim.t[i])) continue;
+      if (!keep(sim.t[i], i)) continue;
       p.held[k] = p.held[p.held.length - 1];
       p.held.pop();
       sim.s[i] = FLY;
@@ -398,15 +475,25 @@ export class World {
 
   empty(carrier) {
     const { sim } = this, bowl = bowlAt(carrier.x, carrier.z), n = carrier.held.length;
+    let rice = 0;
     for (const [i] of carrier.held) {
+      if (sim.t[i] === RICE && bowl < 0) { this.discard(i); rice++; continue; }
       sim.s[i] = FLY;
       sim.vx[i] = rnd(-2.2, 2.2); sim.vz[i] = rnd(-2.2, 2.2); sim.vy[i] = rnd(-9, 1);
       if (bowl < 0) continue;
       const b = BOWLS[bowl], dx = b.x - sim.x[i], dz = b.z - sim.z[i];
       if (Math.hypot(dx, dz) > 2.8) { sim.vx[i] = dx * 2.4; sim.vz[i] = dz * 2.4; }
     }
+    if (carrier.kind === 'sieve' && rice) this.solve('rice', rice);
     carrier.held = [];
     if (n > 30) this.emit('pop');
+  }
+
+  // Jette un grain de riz sur la nappe, d'où il disparaît.
+  discard(i) {
+    const { sim } = this, side = sim.x[i] < 0 ? -1 : 1;
+    sim.y[i] = Math.max(sim.y[i], PLATE.y + 1);
+    sim.throwTo(i, side * rnd(10, 11.4), 0, rnd(-6, 5), rnd(0.7, 1.1));
   }
 
   // --- eau et rigole
@@ -451,13 +538,16 @@ export class World {
 
   dissolve(p, dt) {
     const { sim } = this, melt = 1 - Math.exp(-dt * 9), push = 1 - Math.exp(-dt * 25);
+    let rice = 0;
     sim.near(p.x, p.z, p.r, (c, dx, dz, d) => {
       if (sim.zone[c] !== Z_PLATE) return;
       let i = sim.head[c];
       for (let q = 0; i >= 0 && q < 3; q++) {
         const next = sim.below[i];
-        if (sim.t[i] === SALT) {
-          if (p.age < 1.3 && Math.random() < melt && sim.take(i, GONE)) { p.salt.push(i); this.kick += 0.3; }
+        if (sim.t[i] === RICE) rice++;
+        else if (sim.f[i] & OIL) { /* l'eau glisse sur les grains gras */ }
+        else if (sim.t[i] === SALT) {
+          if (p.age < 1.3 && Math.random() < melt && sim.take(i, GONE)) { sim.f[i] = 0; p.salt.push(i); this.kick += 0.3; }
         } else if (Math.random() < push) {
           const e = d || 1, f = 9 + (p.r - d) * 3;
           sim.fly(i, (dx / e) * f + rnd(-1, 1), rnd(2, 5), (dz / e) * f + rnd(-1, 1));
@@ -465,6 +555,11 @@ export class World {
         i = next;
       }
     });
+    if (rice > 12) { // le riz boit la flaque
+      p.r -= dt * Math.min(5, rice * 0.05);
+      p.age = Math.max(p.age, p.on ? 0 : 1.31);
+      if (!p.drunk) { p.drunk = true; this.emit('drink'); }
+    }
   }
 
   emerge(i, x, z, r) {
@@ -521,7 +616,7 @@ export class World {
       if (this.gold.life <= 0) this.gold = null;
       return;
     }
-    if (this.ending || this.sim.done < this.sim.N * 0.05 || (this.goldTimer -= dt) > 0) return;
+    if (this.ending || this.sim.done < this.sim.dots * 0.05 || (this.goldTimer -= dt) > 0) return;
     const a = rnd(6.283), r = rnd(1, 5);
     this.gold = { x: PLATE.x + Math.cos(a) * r, z: PLATE.z + Math.sin(a) * r, life: 6 };
     this.goldTimer = this.levels.nose ? rnd(35, 60) : rnd(70, 110);
@@ -556,6 +651,7 @@ export class World {
     this.releaseAll();
     for (let i = 0; i < sim.N; i++) {
       if (sim.s[i] === REST && sim.zone[sim.c[i]] >= Z_BOWL) continue;
+      if (sim.t[i] === RICE) { if (sim.s[i] !== GONE) this.discard(i); continue; }
       if (sim.s[i] === FLY && bowlAt(sim.x[i], sim.z[i]) >= 0) continue;
       if (retry) sim.y[i] = Math.max(sim.y[i], 6); // coincé contre un bol : il repart d'au-dessus
       sim.throwToBowl(i, sim.t[i], rnd(1, 1.8));
@@ -563,9 +659,9 @@ export class World {
   }
 
   checkEnd(dt) {
-    const { sim } = this, left = sim.N - sim.done;
+    const { sim } = this, left = sim.dots - sim.done;
     if (this.ending === 0) {
-      if (left > sim.N * SWEEP_AT) return;
+      if (left > sim.dots * SWEEP_AT) return;
       this.ending = 1;
       this.endTime = 0;
       this.sweep();

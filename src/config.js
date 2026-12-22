@@ -1,6 +1,7 @@
 // Toutes les valeurs d'équilibrage du jeu sont ici.
 export const PEPPER = 0;
 export const SALT = 1;
+export const RICE = 2; // à écarter : ni sel ni poivre
 
 // `grain` : taille d'un grain à l'écran. `perDot` se déduit de total / (batches * dots).
 export const SCALES = [
@@ -11,12 +12,13 @@ export const SCALES = [
   },
   {
     id: 'saliere', name: 'La salière', total: 1_000_000, batches: 5, dots: 12_000, grain: 1.3, minPurity: 0.78,
-    blocks: [0, 0, 0, 0, 0], theme: { cloth: '#f2a68f', stripe: '#d9694f', plate: '#23617f', plateFlat: '#5b93ad' },
+    blocks: [0, 0, 0, 0, 0], matters: [[], ['wet'], [], ['corn'], ['wet', 'corn']], theme: { cloth: '#f2a68f', stripe: '#d9694f', plate: '#23617f', plateFlat: '#5b93ad' },
     intro: 'Un million de grains. Le doigt ne suffira plus.',
   },
   {
     id: 'table', name: 'La table', total: 17_000_000, batches: 8, dots: 24_000, grain: 1, minPurity: 0.82,
-    blocks: [0, 1, 2, 2, 3, 3, 4, 4], theme: { cloth: '#f0b43a', stripe: '#d68014', plate: '#0f8f8c', plateFlat: '#4faaa2' },
+    blocks: [0, 1, 0, 2, 2, 0, 3, 2],
+    matters: [[], ['rice'], ['oil'], ['wet'], ['corn', 'rice'], ['oil', 'wet'], ['rice', 'corn'], ['oil', 'rice']], theme: { cloth: '#f0b43a', stripe: '#d68014', plate: '#0f8f8c', plateFlat: '#4faaa2' },
     intro: '17 millions de grains, et le sel prend l’humidité.',
   },
 ];
@@ -71,6 +73,16 @@ export const COMBOS = [
   { id: 'catch', name: 'Au vol', hint: 'Et si un ballon attendait déjà au-dessus du tas ?', text: 'Souffle + ballon : le poivre soulevé est happé en plein vol.' },
   { id: 'layer', name: 'La bonne couche', hint: 'Que faire d’un tas bien tassé ?', text: 'Tapotement + souffle : le poivre remonte, et un souffle enlève la couche.' },
 ];
+
+// Matières qui bloquent un outil et en appellent un autre. `clue` s'affiche à la première rencontre,
+// `text` dans le carnet une fois la parade trouvée.
+export const MATTERS = [
+  { id: 'wet', name: 'Sel humide', short: 'du sel humide', clue: 'Des plaques humides déchargent ton ballon. Il faudrait les sécher.', text: 'Il décharge le ballon. Le souffle le sèche.' },
+  { id: 'corn', name: 'Poivre en grains', short: 'du poivre en grains', clue: 'Ces gros grains sont trop lourds pour le ballon et pour le souffle. Il faudrait les ramasser.', text: 'Trop lourd pour le ballon. La cuillère le prend en premier, sans le reste.' },
+  { id: 'rice', name: 'Riz', short: 'du riz', clue: 'Le riz boit l’eau de tes flaques et n’a sa place dans aucun bol. Il faudrait le retenir et l’écarter.', text: 'Il boit les flaques. Le tamis le retient quand tu secoues au-dessus du tas : relâche hors des bols pour le jeter.' },
+  { id: 'oil', name: 'Huile', short: 'de l’huile', clue: 'Les grains gras collent : ni le ballon, ni le souffle, ni l’eau ne les prennent. Il faudrait les laver.', text: 'Elle colle les grains. Une goutte de savon la dissout, même sans eau.' },
+];
+export const MATTER_GAIN = 0.15; // gain en plus par matière présente dans le tas
 
 const at = (list, level) => list[Math.min(list.length, Math.max(1, level)) - 1];
 

@@ -1,11 +1,12 @@
 // Partie en cours : échelles, tas, monnaies, achats, carnet et sauvegarde.
-import { SCALES, UPGRADES, PEPPER, SALT, purityGain } from './config.js';
+import { SCALES, UPGRADES, MATTERS, MATTER_GAIN, PEPPER, SALT, RICE, purityGain } from './config.js';
 import { World } from './world.js';
 
 const KEY = 'sel-et-poivre:v1';
 
 export const freshState = () => ({
   version: 1, scale: 0, batch: 0, done: null, blocks: null,
+  matters: null, rest: null, met: [], known: [], // matières du tas, quantités restantes, rencontrées, parades trouvées
   money: [0, 0], levels: { finger: 1 }, combos: [], golds: 0,
   time: 0, sorted: 0, purities: [], awarded: false, finished: false, seenIntro: false,
 });
@@ -36,22 +37,35 @@ export class Game {
 
   start() {
     const s = this.state, blocks = s.blocks ?? this.scale.blocks[s.batch % this.scale.blocks.length];
+    s.matters ??= this.pickMatters();
     this.world = new World(this.scale, {
-      levels: s.levels, blocks, done: s.done || undefined,
+      levels: s.levels, blocks, matters: s.matters, rest: s.rest, done: s.done || undefined,
       emit: (name, ...args) => this.onWorld(name, ...args),
     });
     if (s.levels.balloon) this.world.setTool('balloon');
   }
 
+  pickMatters() {
+    const s = this.state;
+    if (s.done?.good.some(Boolean)) return []; // tas commencé avant l'arrivée des matières
+    if (!s.finished) return this.scale.matters?.[s.batch] ?? [];
+    return MATTERS.map((m) => m.id).sort(() => Math.random() - 0.5).slice(0, 2); // table libre
+  }
+
   onWorld(name, ...args) {
     const s = this.state;
     if (name === 'sort') {
+      if (args[0] === RICE) return;
       s.sorted += this.perDot;
-      if (args[1]) this.earn(args[0], this.perDot * purityGain(this.world.sim.purity) * (this.boost > 0 ? 2 : 1));
+      if (args[1]) this.earn(args[0], this.perDot * purityGain(this.world.sim.purity) * (1 + MATTER_GAIN * s.matters.length) * (this.boost > 0 ? 2 : 1));
     }
     if (name === 'combo') {
       if (s.combos.includes(args[0])) return;
       s.combos.push(args[0]);
+    }
+    if (name === 'matter') {
+      if (s.known.includes(args[0])) return;
+      s.known.push(args[0]);
     }
     if (name === 'goldTaken') s.golds++;
     if (name === 'batchDone') {
@@ -79,6 +93,8 @@ export class Game {
     const s = this.state;
     s.done = null;
     s.blocks = null;
+    s.matters = null;
+    s.rest = null;
     s.awarded = false;
     s.batch++;
     let scaled = false;
@@ -130,6 +146,7 @@ export class Game {
     const { sim, blocks } = this.world, s = this.state;
     s.done = { good: [...sim.good], bad: [...sim.bad] };
     s.blocks = blocks.length;
+    s.rest = sim.census();
     try { this.storage.setItem(KEY, JSON.stringify(s)); } catch { /* stockage refusé : la partie continue sans sauvegarde */ }
   }
 

@@ -6,7 +6,7 @@ import { SCALES } from './config.js';
 
 const small = Math.min(innerWidth, innerHeight) < 500;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MAX = Math.max(...SCALES.map((s) => s.dots));
+const MAX = Math.ceil(Math.max(...SCALES.map((s) => s.dots)) * 1.1); // avec le riz
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const FOV = 26, PUFFS = 260;
 
@@ -17,7 +17,8 @@ const metal = (color) => new T.MeshStandardMaterial({ color, metalness: 1, rough
 
 // Chaque grain est une instance : position + graine aléatoire (rotation, taille, teinte).
 const GRAIN_VERTEX = `attribute vec4 iP;varying vec3 vC;uniform float uG;
-mat3 gR(vec4 p){float a=p.w*63.+(p.x+p.z)*1.1/uG,b=p.w*41.+p.y*1.7/uG;float c=cos(a),s=sin(a),d=cos(b),e=sin(b);return mat3(c,0.,-s,0.,1.,0.,s,0.,c)*mat3(1.,0.,0.,0.,d,e,0.,-e,d);}
+float bit(float w,float b){return mod(floor(floor(w)/b),2.);}
+mat3 gR(vec4 p){p.w=fract(p.w);float a=p.w*63.+(p.x+p.z)*1.1/uG,b=p.w*41.+p.y*1.7/uG;float c=cos(a),s=sin(a),d=cos(b),e=sin(b);return mat3(c,0.,-s,0.,1.,0.,s,0.,c)*mat3(1.,0.,0.,0.,d,e,0.,-e,d);}
 `;
 
 export class View {
@@ -158,6 +159,7 @@ export class View {
     this.grains = [
       this.grainMesh(flake, pepper, '#8a8078', 30, 'vec3(.62,.66,.72)', '.12'),
       this.grainMesh(new T.BoxGeometry(0.165, 0.165, 0.165), salt, '#ffffff', 90, 'vec3(.72,.73,.76)', 'vec3(.33,.32,.31)'),
+      this.grainMesh(new T.SphereGeometry(0.13, 8, 6).scale(1, 0.85, 2.3), 'vC=mix(vec3(.80,.56,.22),vec3(.95,.74,.36),sd);', '#fff2cc', 40, 'vec3(.8,.78,.72)', '.2'),
     ];
   }
 
@@ -169,14 +171,16 @@ export class View {
     const data = new T.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
     data.setUsage(T.DynamicDrawUsage);
     g.setAttribute('iP', data);
-    const size = 'position*uG*(.82+.42*fract(iP.w*57.7))';
+    const size = 'position*uG*(.82+.42*fract(fract(iP.w)*57.7))*(1.+.95*bit(iP.w,4.))';
+    // Grains gras : ambrés. Grains humides : sombres et bleutés.
+    const stain = 'if(bit(iP.w,1.)>.5)vC=vC*vec3(1.,.66,.12)+vec3(.13,.07,0.);if(bit(iP.w,2.)>.5)vC=vC*vec3(.36,.56,.8)+vec3(0.,.02,.06);';
     const m = new T.MeshPhongMaterial({ specular, shininess });
     m.customProgramCacheKey = () => color;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.uniforms);
       s.vertexShader = GRAIN_VERTEX + s.vertexShader
         .replace('#include <beginnormal_vertex>', 'mat3 gm=gR(iP);vec3 objectNormal=gm*normal;')
-        .replace('#include <begin_vertex>', `float sd=fract(iP.w*917.3);vec3 transformed=gm*${size}+iP.xyz;${color}`);
+        .replace('#include <begin_vertex>', `float sd=fract(fract(iP.w)*917.3);vec3 transformed=gm*${size}+iP.xyz;${color}${stain}`);
       s.fragmentShader = 'varying vec3 vC;uniform float uFlat;\n' + s.fragmentShader
         .replace('#include <color_fragment>', 'diffuseColor.rgb*=vC;')
         .replace('#include <opaque_fragment>', `outgoingLight=outgoingLight*${light}+vC*${ambient};\n#include <opaque_fragment>`)
@@ -196,12 +200,12 @@ export class View {
   }
 
   uploadGrains(sim) {
-    const [a, b] = this.grains, out = [a.data.array, b.data.array], n = [0, 0], { s, t, x, y, z, c, l } = sim;
+    const out = this.grains.map((g) => g.data.array), n = [0, 0, 0], { s, t, f, x, y, z, c, l } = sim;
     for (let i = 0; i < sim.N; i++) {
       if (s[i] === GONE) continue;
       if (s[i] === REST && sim.n[c[i]] - l[i] > 4) continue; // enfoui, donc invisible
       const o = out[t[i]], k = n[t[i]]++ * 4;
-      o[k] = x[i]; o[k + 1] = y[i]; o[k + 2] = z[i]; o[k + 3] = this.seed[i];
+      o[k] = x[i]; o[k + 1] = y[i]; o[k + 2] = z[i]; o[k + 3] = f[i] + this.seed[i] * 0.999;
     }
     this.grains.forEach((q, type) => {
       q.g.instanceCount = n[type];

@@ -5,7 +5,7 @@ import './style.css';
 import { Game } from './game.js';
 import { View, calm } from './view.js';
 import { UI, $ } from './ui.js';
-import { TOOLS, COMBOS, SCALES, UPGRADES } from './config.js';
+import { TOOLS, COMBOS, MATTERS, SCALES, UPGRADES } from './config.js';
 import { audioOn, pauseAudio, setMute, sound } from './audio.js';
 import { BOWLS } from './sim.js';
 
@@ -44,6 +44,9 @@ const events = {
   },
   gaugeFull: () => ui.say('Ton nez chatouille… Atchoum est prêt.'),
   combo(id) { const c = COMBOS.find((q) => q.id === id); sound.combo(); ui.say(`Combinaison trouvée : ${c.name} !`, 6); },
+  matter(id) { const m = MATTERS.find((q) => q.id === id); sound.combo(); ui.say(`Parade trouvée : ${m.name.toLowerCase()} !`, 6); },
+  zap(x, z) { sound.zap(); view.ring(x, z, 2.4, '#8fd4ff'); vibrate(15); ui.say('Le sel humide décharge le ballon.'); },
+  drink: () => ui.say('Le riz boit ta flaque.'),
   gold() { sound.gold(); ui.say('Un grain doré ! Touche-le vite.'); },
   goldTaken() { sound.combo(); halt(); ui.gold(game, (k) => game.goldChoice(k), resume); },
   sweep: () => ui.say('Presque fini : le reste se range tout seul.'),
@@ -62,6 +65,7 @@ const events = {
       const scaled = game.next();
       enterBatch(scaled);
       resume();
+      presentMatters();
     });
   },
 };
@@ -84,7 +88,18 @@ function enterBatch(scaled) {
   document.body.style.background = theme.cloth;
   if (scaled) view.startZoom();
   refreshTools();
-  if (scaled) ui.say(intro, 7);
+  const here = MATTERS.filter((m) => game.state.matters.includes(m.id)).map((m) => m.short);
+  if (here.length) ui.say(`Dans ce tas : ${new Intl.ListFormat('fr').format(here)}.`, 8);
+  else if (scaled) ui.say(intro, 7);
+}
+
+// Présente une par une les matières que le joueur n'a jamais vues.
+function presentMatters() {
+  const m = MATTERS.find((q) => game.state.matters.includes(q.id) && !game.state.met.includes(q.id));
+  if (!m) return;
+  game.state.met.push(m.id);
+  halt();
+  ui.matter(m, () => { resume(); presentMatters(); });
 }
 
 // --- première aide : un doigt montre le geste jusqu'au premier essai
@@ -165,6 +180,7 @@ function boot() {
   view.setFlat(!!prefs.flat);
   ui.flat(!!prefs.flat);
   enterBatch(true);
+  presentMatters();
   if (!game.state.seenIntro) ui.say('Pousse les grains dans les bols.', 0);
 
   const canvas = $('table');

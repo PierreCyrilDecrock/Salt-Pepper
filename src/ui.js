@@ -1,5 +1,5 @@
 // Interface : compteur, achats, outils et fenêtres. Aucune règle de jeu ici.
-import { TOOLS, COMBOS, PEPPER, SALT, UPGRADES } from './config.js';
+import { TOOLS, COMBOS, MATTERS, PEPPER, SALT, UPGRADES } from './config.js';
 import { BOWLS } from './sim.js';
 import { icon } from './icons.js';
 
@@ -94,7 +94,7 @@ export class UI {
     if (sim.done) parts.push(`pureté ${percent(sim.purity)}`);
     if (game.boost > 0) parts.push(`×2 encore ${Math.ceil(game.boost)} s`);
     this.text($('status'), parts.join(', '));
-    $('progress').firstChild.style.transform = `scaleX(${sim.done / sim.N})`;
+    $('progress').firstChild.style.transform = `scaleX(${sim.done / sim.dots})`;
     this.cards.forEach((card, cur) => {
       const u = game.nextUpgrade(cur), money = s.money[cur];
       card.id = u?.id;
@@ -146,6 +146,10 @@ export class UI {
       [[info.gameDone ? 'Continuer sur la table' : info.scaleDone ? 'Prendre du recul' : 'Tas suivant', null, 'main']], { locked: true, onClose: next });
   }
 
+  matter(m, onClose) {
+    this.open(`<h2>${m.name}</h2><p>${m.clue}</p><p>Les tas difficiles rapportent davantage.</p>`, [['À moi de jouer', null, 'main']], { onClose });
+  }
+
   gold(game, choose, onClose) {
     const purse = short(game.purse), options = [
       ['Gains doublés pendant 30 s', () => choose('double'), 'main'],
@@ -159,9 +163,10 @@ export class UI {
   notebook(game, { muted, onMute, onReset, onClose }) {
     const s = game.state;
     const combos = COMBOS.map((c) => (s.combos.includes(c.id) ? `<li><b>${c.name}</b>${c.text}</li>` : `<li><b>À découvrir</b>${c.hint}</li>`)).join('');
+    const matters = MATTERS.filter((m) => s.met.includes(m.id)).map((m) => `<li><b>${m.name}</b>${s.known.includes(m.id) ? m.text : m.clue}</li>`).join('');
     const soon = UPGRADES.filter((u) => u.scale <= s.scale && !((s.levels[u.key] || 0) >= u.level))
       .map((u) => `<li><b>${u.name}</b>${u.text}. ${short(u.cost)} ${NAMES[u.cur]}.</li>`).join('');
-    this.open(`<h2>Carnet</h2><h3>Combinaisons</h3><ul>${combos}</ul>${soon ? `<h3>Prochains achats</h3><ul>${soon}</ul>` : ''}
+    this.open(`<h2>Carnet</h2><h3>Combinaisons</h3><ul>${combos}</ul>${matters ? `<h3>Matières</h3><ul>${matters}</ul>` : ''}${soon ? `<h3>Prochains achats</h3><ul>${soon}</ul>` : ''}
       <dl><dt>Grains triés</dt><dd>${num(s.sorted)}</dd><dt>Temps de jeu</dt><dd>${duration(s.time)}</dd></dl>`, [
       ['Reprendre', null, 'main'],
       [muted ? 'Remettre le son' : 'Couper le son', onMute, 'quiet'],

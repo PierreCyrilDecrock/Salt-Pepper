@@ -7,6 +7,7 @@ Un jeu incrémental pour mobile, dans le navigateur. Un tas mélangé, deux bols
 - **3 échelles** : la pincée (5 000 grains), la salière (1 million) et la table (17 millions).
 - **10 outils** : doigt, ballon, souffle, tapotement, tamis, cuillère, eau, savon, rigole et éternuement.
 - **3 combinaisons à découvrir**, des blocs de sel à casser, un écho qui rejoue ton dernier geste et des grains dorés.
+- **4 matières** qui bloquent un outil et en appellent un autre : sel humide, poivre en grains, riz et huile.
 - **2 monnaies** : le poivre et le sel. Plus le tri est pur, plus il rapporte.
 - Sauvegarde automatique sur l'appareil, sans serveur.
 
