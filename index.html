@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Sel et poivre</title>
+<meta name="description" content="Un tas mélangé, deux bols, et 18 millions de grains à trier. Un jeu incrémental à jouer au doigt.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#7cc4a4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sel et poivre">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-180.png">
+</head>
+<body>
+<canvas id="table" aria-label="Table de jeu : un tas de sel et de poivre mélangés, et deux bols"></canvas>
+<div id="labels" aria-hidden="true"><span>Poivre</span><span>Sel</span></div>
+<div id="hud">
+  <div id="top">
+    <div>
+      <div id="count">5 000</div>
+      <div id="status"></div>
+      <div class="track" id="progress"><i></i></div>
+    </div>
+    <div id="side">
+      <div id="view" role="group" aria-label="Vue"><button type="button" data-flat="1">2D</button><button type="button" data-flat="0">3D</button></div>
+      <button type="button" id="menu" class="round" aria-label="Carnet et réglages"></button>
+    </div>
+  </div>
+  <div id="middle"></div>
+  <div id="row"><div id="say" role="status"></div><button type="button" id="echo" hidden></button></div>
+  <div id="shop"></div>
+  <div id="tools" role="group" aria-label="Outils"></div>
+</div>
+<div id="shout" aria-hidden="true"></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
