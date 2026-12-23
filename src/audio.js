@@ -67,7 +67,7 @@ function tone(freq, volume, duration, delay = 0, type = 'sine', freqEnd) {
 }
 
 const chord = (base, notes, gap, volume, duration) => notes.forEach((n, i) => tone(base * 2 ** (n / 12), volume, duration, i * gap, 'triangle'));
-const RUB = { blow: 1100, water: 700, spoon: 2600, sieve: 5200 };
+const RUB = { magnet: 6200, ice: 1700, lens: 7500, blow: 1100, water: 700, spoon: 2600, sieve: 5200 };
 
 export const sound = {
   rub(amount, tool) {
@@ -95,6 +95,7 @@ export const sound = {
   knock(crack) { tone(crack ? 420 : 260, 0.3, 0.09, 0, 'triangle', 120); noise(crack ? 4200 : 2200, 1.4, 0.3, 0.07); },
   crumble() { for (let i = 0; i < 6; i++) noise(rand(2500, 6500), 1.2, 0.35, 0.16, i * 0.035); tone(110, 0.4, 0.3, 0, 'sine', 50); },
   soap(big) { tone(900, 0.15, 0.1, 0, 'sine', 1500); if (big) { noise(900, 0.8, 0.4, 0.5, 0.05, 4500); chord(660, [0, 5, 9, 14], 0.05, 0.08, 0.4); } },
+  steam() { noise(5200, 0.7, 0.5, 0.9, 0, 1800); chord(988, [0, 7, 12], 0.06, 0.06, 0.5); },
   zap() { for (let i = 0; i < 4; i++) noise(rand(3000, 7000), 3, 0.3, 0.04, i * 0.05); tone(1400, 0.08, 0.15, 0, 'square', 200); },
   buy() { chord(523, [0, 4, 7, 12], 0.07, 0.14, 0.35); },
   gold() { chord(1318, [0, 7, 12], 0.09, 0.07, 0.6); },

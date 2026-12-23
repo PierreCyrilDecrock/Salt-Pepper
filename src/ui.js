@@ -14,6 +14,9 @@ export function duration(s) {
   return h ? `${h} h ${String(m).padStart(2, '0')}` : m ? `${m} min` : `${Math.floor(s)} s`;
 }
 
+// Les dix premiers outils gardent leur place ; les suivants s'ajoutent à droite, par colonne.
+const place = (i, count) => (count <= 10 || i < 10 ? `${Math.floor(i / 5) + 1} / ${(i % 5) + 1}` : `${(i % 2) + 1} / ${6 + ((i - 10) >> 1)}`);
+
 export class UI {
   // actions : tool(id), buy(id), flat(bool), echo(), menu()
   constructor(actions) {
@@ -67,9 +70,13 @@ export class UI {
   }
 
   tools(levels, current) {
+    const scroll = $('tools').scrollLeft;
     const owned = TOOLS.filter((t) => levels[t.id]), before = this.known;
     $('tools').hidden = owned.length < 2;
-    $('tools').innerHTML = owned.map((t) => `<button type="button" data-tool="${t.id}" aria-pressed="${t.id === current}" class="${before && !before.has(t.id) ? 'new' : ''}">${icon(t.id)}<span>${t.name}</span>${t.id === 'sneeze' ? '<i id="gauge"></i>' : ''}</button>`).join('');
+    $('tools').innerHTML = owned.map((t, i) => `<button type="button" style="grid-area:${place(i, owned.length)}" data-tool="${t.id}" aria-pressed="${t.id === current}" class="${before && !before.has(t.id) ? 'new' : ''}">${icon(t.id)}<span>${t.name}</span>${t.id === 'sneeze' ? '<i id="gauge"></i>' : ''}</button>`).join('');
+    $('tools').classList.toggle('many', owned.length > 10);
+    $('tools').scrollLeft = scroll;
+    if (before && owned.length > before.size) $('tools').querySelector('.new')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     this.known = new Set(owned.map((t) => t.id));
     $('echo').hidden = !levels.echo;
   }
@@ -89,7 +96,8 @@ export class UI {
     if (this.wait < 0.06) return;
     this.wait = 0;
     const { sim } = game.world, s = game.state;
-    this.text($('count'), num(Math.round(this.shown)));
+    this.text($('count'), num(Math.round(this.shown)).replaceAll('\u202f', '\u00a0'));
+    $('count').classList.toggle('long', this.shown >= 1e8);
     const parts = [`Tas ${s.batch + 1} sur ${game.scale.batches}`];
     if (sim.done) parts.push(`pureté ${percent(sim.purity)}`);
     if (game.boost > 0) parts.push(`×2 encore ${Math.ceil(game.boost)} s`);
@@ -135,15 +143,15 @@ export class UI {
 
   batchDone(info, game, next) {
     const { scale, state } = game;
-    const title = info.gameDone ? 'Table triée !' : info.scaleDone ? `${scale.name} : c’est trié !` : `Tas ${state.batch + 1} trié !`;
+    const title = info.gameDone ? 'Cuisine triée !' : info.scaleDone ? `${scale.name} : c’est trié !` : `Tas ${state.batch + 1} trié !`;
     const lines = [['Pureté', percent(info.purity)], ['Bonus de pureté', info.bonus ? `+${short(info.bonus)} de chaque` : 'aucun']];
     if (info.gameDone) {
       lines.push(['Grains triés', num(state.sorted)], ['Temps de jeu', duration(state.time)], ['Combinaisons', `${state.combos.length} sur ${COMBOS.length}`], ['Grains dorés', num(state.golds)]);
     }
-    const text = info.gameDone ? '<p>Les trois premières échelles sont terminées. La cuisine entière viendra ensuite.</p>'
+    const text = info.gameDone ? '<p>Les quatre premières échelles sont terminées. Le silo viendra ensuite.</p>'
       : info.purity > 0.95 ? '<p>Presque aucun intrus. Du travail de chef.</p>' : info.purity < 0.85 ? '<p>Un tas plus pur rapporte bien plus.</p>' : '';
     this.open(`<h2>${title}</h2>${text}<dl>${lines.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`,
-      [[info.gameDone ? 'Continuer sur la table' : info.scaleDone ? 'Prendre du recul' : 'Tas suivant', null, 'main']], { locked: true, onClose: next });
+      [[info.gameDone ? 'Continuer dans la cuisine' : info.scaleDone ? 'Prendre du recul' : 'Tas suivant', null, 'main']], { locked: true, onClose: next });
   }
 
   matter(m, onClose) {
@@ -162,7 +170,7 @@ export class UI {
 
   notebook(game, { muted, onMute, onReset, onClose }) {
     const s = game.state;
-    const combos = COMBOS.map((c) => (s.combos.includes(c.id) ? `<li><b>${c.name}</b>${c.text}</li>` : `<li><b>À découvrir</b>${c.hint}</li>`)).join('');
+    const combos = COMBOS.filter((c) => (c.scale || 0) <= s.scale).map((c) => (s.combos.includes(c.id) ? `<li><b>${c.name}</b>${c.text}</li>` : `<li><b>À découvrir</b>${c.hint}</li>`)).join('');
     const matters = MATTERS.filter((m) => s.met.includes(m.id)).map((m) => `<li><b>${m.name}</b>${s.known.includes(m.id) ? m.text : m.clue}</li>`).join('');
     const soon = UPGRADES.filter((u) => u.scale <= s.scale && !((s.levels[u.key] || 0) >= u.level))
       .map((u) => `<li><b>${u.name}</b>${u.text}. ${short(u.cost)} ${NAMES[u.cur]}.</li>`).join('');

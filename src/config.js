@@ -1,7 +1,8 @@
 // Toutes les valeurs d'équilibrage du jeu sont ici.
 export const PEPPER = 0;
 export const SALT = 1;
-export const RICE = 2; // à écarter : ni sel ni poivre
+// Intrus à écarter : ils n'ont leur place dans aucun bol.
+export const RICE = 2, SUGAR = 3, IRON = 4;
 
 // `grain` : taille d'un grain à l'écran. `perDot` se déduit de total / (batches * dots).
 export const SCALES = [
@@ -21,6 +22,14 @@ export const SCALES = [
     matters: [[], ['rice'], ['oil'], ['wet'], ['corn', 'rice'], ['oil', 'wet'], ['rice', 'corn'], ['oil', 'rice']], theme: { cloth: '#f0b43a', stripe: '#d68014', plate: '#0f8f8c', plateFlat: '#4faaa2' },
     intro: '17 millions de grains, et le sel prend l’humidité.',
   },
+  {
+    // `props` réduit le décor : la caméra a reculé, un point vaut des milliers de grains.
+    id: 'cuisine', name: 'La cuisine', total: 1_700_000_000, batches: 8, dots: 24_000, grain: 1, props: 0.55, minPurity: 0.85,
+    blocks: [1, 0, 0, 2, 0, 3, 2, 3],
+    matters: [[], ['iron'], ['sugar'], ['iron', 'wet'], ['sugar', 'corn'], ['iron', 'oil'], ['sugar', 'rice'], ['iron', 'sugar']],
+    theme: { cloth: '#8fc7dc', stripe: '#f4fafc', plate: '#6b2f5b', plateFlat: '#96608a', tiles: true },
+    intro: '1,7 milliard de grains. Méfie-toi des sosies.',
+  },
 ];
 
 // Ordre d'affichage dans la barre d'outils.
@@ -35,6 +44,10 @@ export const TOOLS = [
   { id: 'soap', name: 'Savon', hint: 'Dépose une goutte, au bon endroit.' },
   { id: 'channel', name: 'Rigole', hint: 'Dessine un canal, de la flaque au bol.' },
   { id: 'sneeze', name: 'Atchoum', hint: 'Maintiens pour inspirer, relâche pour éternuer.' },
+  { id: 'magnet', name: 'Aimant', hint: 'Passe au-dessus du tas : seule la limaille saute dessus.' },
+  { id: 'ice', name: 'Glaçon', hint: 'Fais-le rouler : le sel colle dessus.' },
+  { id: 'lens', name: 'Loupe', hint: 'Déplace le rayon : le poivre chauffe et saute devant.' },
+  { id: 'squad', name: 'Escadrille', hint: 'Dessine un trajet : les ballons le suivent en boucle.' },
 ];
 
 const up = (key, level, cur, scale, cost, name, text) => ({ id: `${key}${level}`, key, level, cur, scale, cost, name, text });
@@ -66,12 +79,26 @@ export const UPGRADES = [
   up('water', 2, SALT, 2, 4_200_000, 'Averse', 'Des flaques bien plus larges'),
   up('sneeze', 2, PEPPER, 2, 5_000_000, 'Rhume carabiné', 'La jauge monte deux fois plus vite'),
   up('echo', 2, SALT, 2, 5_500_000, 'Écho pressé', 'L’écho joue presque deux fois plus vite'),
+
+  up('magnet', 1, PEPPER, 3, 15_000_000, 'Aimant', 'Attire la limaille, et elle seule'),
+  up('ice', 1, SALT, 3, 20_000_000, 'Glaçon', 'Le sel s’y colle quand il roule'),
+  up('lens', 1, PEPPER, 3, 50_000_000, 'Loupe', 'Un rayon de soleil qui chauffe le poivre'),
+  up('sieve', 3, SALT, 3, 80_000_000, 'Tamis géant', 'Couvre un tiers de l’assiette'),
+  up('magnet', 2, PEPPER, 3, 110_000_000, 'Électroaimant', 'Une portée bien plus large'),
+  up('ice', 2, SALT, 3, 170_000_000, 'Iceberg', 'Porte deux fois plus de sel'),
+  up('lens', 2, PEPPER, 3, 240_000_000, 'Grande loupe', 'Un rayon bien plus large'),
+  up('squad', 1, SALT, 3, 420_000_000, 'Escadrille', 'Trois petits ballons suivent ton trajet'),
+  up('blow', 3, PEPPER, 3, 500_000_000, 'Bourrasque', 'Balaie la moitié du tas'),
+  up('squad', 2, SALT, 3, 900_000_000, 'Grande escadrille', 'Cinq ballons, plus rapides'),
 ];
 
 export const COMBOS = [
   { id: 'star', name: 'Étoile de savon', hint: 'Deux outils qui servent à faire la vaisselle.', text: 'Eau + savon : le poivre fuit en étoile. Place la goutte à l’opposé du bol.' },
   { id: 'catch', name: 'Au vol', hint: 'Et si un ballon attendait déjà au-dessus du tas ?', text: 'Souffle + ballon : le poivre soulevé est happé en plein vol.' },
   { id: 'layer', name: 'La bonne couche', hint: 'Que faire d’un tas bien tassé ?', text: 'Tapotement + souffle : le poivre remonte, et un souffle enlève la couche.' },
+  { id: 'crystal', scale: 3, name: 'Gros cristaux', hint: 'Comment sécher une flaque d’un coup ?', text: 'Eau + loupe : l’eau s’évapore et laisse de gros cristaux de sel, qui valent trois fois plus.' },
+  { id: 'river', scale: 3, name: 'La débâcle', hint: 'Un glaçon laissé sur le tas, en plein soleil…', text: 'Glaçon + loupe : il fond d’un coup et trace une rivière jusqu’au bol de sel.' },
+  { id: 'grid', scale: 3, name: 'Tamis électrique', hint: 'Frotte ton tamis contre un ballon.', text: 'Tamis + ballon : pendant 15 secondes, le sel tombe sans secouer et le poivre reste collé au grillage.' },
 ];
 
 // Matières qui bloquent un outil et en appellent un autre. `clue` s'affiche à la première rencontre,
@@ -81,7 +108,10 @@ export const MATTERS = [
   { id: 'corn', name: 'Poivre en grains', short: 'du poivre en grains', clue: 'Ces gros grains sont trop lourds pour le ballon et pour le souffle. Il faudrait les ramasser.', text: 'Trop lourd pour le ballon. La cuillère le prend en premier, sans le reste.' },
   { id: 'rice', name: 'Riz', short: 'du riz', clue: 'Le riz boit l’eau de tes flaques et n’a sa place dans aucun bol. Il faudrait le retenir et l’écarter.', text: 'Il boit les flaques. Le tamis le retient quand tu secoues au-dessus du tas : relâche hors des bols pour le jeter.' },
   { id: 'oil', name: 'Huile', short: 'de l’huile', clue: 'Les grains gras collent : ni le ballon, ni le souffle, ni l’eau ne les prennent. Il faudrait les laver.', text: 'Elle colle les grains. Une goutte de savon la dissout, même sans eau.' },
+  { id: 'iron', name: 'Limaille de fer', short: 'de la limaille de fer', clue: 'Grise et brillante, elle ressemble au poivre, et ton ballon s’y trompe. Dans un bol, elle compte comme trois erreurs. Quelque chose doit bien l’attirer.', text: 'Un sosie du poivre. L’aimant l’attire seule : relâche pour la jeter. Le souffle ne la soulève pas.' },
+  { id: 'sugar', name: 'Sucre', short: 'du sucre', clue: 'Il ressemble au sel, fond comme lui et colle au glaçon. Dans un bol, il compte comme trois erreurs. Une bonne chaleur le trahirait.', text: 'Un sosie du sel. La loupe le change en caramel, que le tamis retient et jette comme le riz.' },
 ];
+export const INTRUDER_WEIGHT = 3; // un intrus dans un bol pèse autant que trois grains mal rangés
 export const MATTER_GAIN = 0.15; // gain en plus par matière présente dans le tas
 
 const at = (list, level) => list[Math.min(list.length, Math.max(1, level)) - 1];
@@ -92,13 +122,17 @@ export function stats(levels, grain) {
   return {
     finger: at([1.05, 1.5, 2], levels.finger),
     balloon: { r: at([1.9, 2.4, 3, 3.7], levels.balloon), cap: Math.round(at([420, 900, 1800, 3000], levels.balloon) / g2), size: at([1, 1.2, 1.4, 1.65], levels.balloon) },
-    blow: at([2, 3], levels.blow),
+    blow: at([2, 3, 4], levels.blow),
     tap: { r: at([2.2, 2.6], levels.tap), step: at([0.35, 0.6], levels.tap) },
-    sieve: { r: at([1.9, 2.5], levels.sieve), cap: Math.round(at([1300, 2400], levels.sieve) / g2) },
+    sieve: { r: at([1.9, 2.5, 3.1], levels.sieve), cap: Math.round(at([1300, 2400, 4000], levels.sieve) / g2) },
     spoon: { r: at([2, 2.6], levels.spoon), cap: Math.round(at([1800, 3600], levels.spoon) / g2) },
     water: at([2.6, 3.7], levels.water),
     sneeze: at([1, 2], levels.sneeze),
     echo: at([1, 1.8], levels.echo),
+    magnet: { r: at([2, 3.2], levels.magnet), cap: Math.round(at([900, 2000], levels.magnet) / g2) },
+    ice: { r: at([1.5, 2.1], levels.ice), cap: Math.round(at([1100, 2200], levels.ice) / g2) },
+    lens: at([1.3, 2.1], levels.lens),
+    squad: { count: at([3, 5], levels.squad), speed: at([10, 14], levels.squad), r: 1.9, cap: Math.round(420 / g2), size: 0.55 },
   };
 }
 

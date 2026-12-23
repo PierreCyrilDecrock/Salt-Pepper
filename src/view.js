@@ -3,10 +3,11 @@ import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { PLATE, BOWLS, REST, GONE, bowlY, rnd } from './sim.js';
 import { SCALES } from './config.js';
+import { iceSize } from './kitchen.js';
 
 const small = Math.min(innerWidth, innerHeight) < 500;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MAX = Math.ceil(Math.max(...SCALES.map((s) => s.dots)) * 1.1); // avec le riz
+const MAX = Math.ceil(Math.max(...SCALES.map((s) => s.dots)) * 1.25); // avec les intrus
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const FOV = 26, PUFFS = 260;
 
@@ -88,7 +89,7 @@ export class View {
     this.uniforms.uG.value = g;
     this.scene.background.set(cloth);
 
-    const table = this.mesh(new T.PlaneGeometry(240, 240), new T.MeshStandardMaterial({ map: this.clothTexture(cloth, stripe, 36 / g), roughness: 0.95 }), cloth, this.decor, { cast: false });
+    const table = this.mesh(new T.PlaneGeometry(240, 240), new T.MeshStandardMaterial({ map: this.clothTexture(cloth, stripe, 36 / g, scale.theme.tiles), roughness: 0.95 }), cloth, this.decor, { cast: false });
     table.rotation.x = -Math.PI / 2;
 
     const profile = [];
@@ -109,6 +110,7 @@ export class View {
 
   // Les objets gardent leur taille réelle : plus les grains sont gros, plus le décor paraît immense.
   props(scale) {
+    if (scale.id === 'cuisine') { this.kitchen(scale); return; }
     const s = 0.74 * scale.grain, put = (m, x, z, y = 0, k = s) => { m.position.set(x, y, z); m.scale.setScalar(k); };
     const back = -13 - (scale.grain - 1) * 3.4;
     put(this.mesh(lathe(smooth([[0, 0], [2.1, 0], [2.35, 0.4], [2.2, 2.4], [1.75, 5], [1.6, 5.6]])), glaze('#fdf6ea'), '#ffffff'), -5.8, back);
@@ -124,13 +126,41 @@ export class View {
     egg.scale.set(0.9, 1.2, 0.9);
   }
 
-  clothTexture(color, stripe, repeat) {
+  // La caméra a reculé : la salière et le moulin sont petits à côté des casseroles.
+  kitchen(scale) {
+    const back = -13.6, add = (points, material, flat, x, z, k = 1, y = 0) => {
+      const m = this.mesh(lathe(points), material, flat);
+      m.position.set(x, y, z);
+      m.scale.setScalar(k);
+      return m;
+    };
+    const copper = metal('#d98a5b');
+    copper.side = T.DoubleSide;
+    add([[0, 0], [2.7, 0], [2.95, 0.25], [3, 3.6], [3.15, 3.7], [2.9, 3.6], [2.8, 0.4], [0, 0.35]], copper, '#d9935f', 1.4, back);
+    const handle = this.mesh(new T.CapsuleGeometry(0.24, 4.2, 6, 16), glaze('#2b2b33'), '#34343d');
+    handle.position.set(5.9, 3.2, back + 0.5);
+    handle.rotation.set(0, -0.12, Math.PI / 2 - 0.1);
+    for (let k = 0; k < 4; k++) add([[0, 0], [1.3, 0], [2.4, 0.42], [2.5, 0.5], [2.3, 0.5], [1.2, 0.16], [0, 0.16]], glaze(k % 2 ? '#f3c93f' : '#fdf6ea'), k % 2 ? '#f3c93f' : '#ffffff', -8.2, back + 0.6, 0.95, k * 0.34);
+    const s = 0.74 * scale.props;
+    add(smooth([[0, 0], [2.1, 0], [2.35, 0.4], [2.2, 2.4], [1.75, 5], [1.6, 5.6]]), glaze('#fdf6ea'), '#ffffff', -4.3, back + 1.2, s);
+    add(smooth([[1.72, 5.5], [1.76, 6.1], [1.6, 6.9], [1, 7.5], [0, 7.7]]), metal('#d9dde0'), '#c8ced2', -4.3, back + 1.2, s);
+    add(smooth([[0, 0], [2.1, 0], [2.15, 0.6], [1.5, 1.6], [1.25, 3.6], [1.75, 5.4], [1.85, 6.2], [1.2, 6.9], [1.3, 7.3], [1.75, 8.2], [1.5, 9.2], [0.6, 9.8], [0, 9.85]], 110), glaze('#5b2a17'), '#5b2a17', -2.6, back + 0.4, s);
+  }
+
+  clothTexture(color, stripe, repeat, tiles = false) {
     const c = document.createElement('canvas');
     c.width = c.height = 256;
     const g = c.getContext('2d');
     g.fillStyle = color; g.fillRect(0, 0, 256, 256);
-    g.globalAlpha = 0.34; g.fillStyle = stripe;
-    g.fillRect(0, 0, 128, 256); g.fillRect(0, 0, 256, 128);
+    g.fillStyle = stripe;
+    if (tiles) { // carrelage : joints clairs
+      g.globalAlpha = 0.8;
+      for (const p of [0, 128]) { g.fillRect(p, 0, 5, 256); g.fillRect(0, p, 256, 5); }
+      g.globalAlpha = 0.16; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+    } else {
+      g.globalAlpha = 0.34;
+      g.fillRect(0, 0, 128, 256); g.fillRect(0, 0, 256, 128);
+    }
     g.globalAlpha = 1;
     for (let i = 0; i < 256; i += 2) {
       g.fillStyle = `rgba(60,30,0,${rnd(0.02, 0.07)})`; g.fillRect(i, 0, 1, 256);
@@ -160,6 +190,9 @@ export class View {
       this.grainMesh(flake, pepper, '#8a8078', 30, 'vec3(.62,.66,.72)', '.12'),
       this.grainMesh(new T.BoxGeometry(0.165, 0.165, 0.165), salt, '#ffffff', 90, 'vec3(.72,.73,.76)', 'vec3(.33,.32,.31)'),
       this.grainMesh(new T.SphereGeometry(0.13, 8, 6).scale(1, 0.85, 2.3), 'vC=mix(vec3(.80,.56,.22),vec3(.95,.74,.36),sd);', '#fff2cc', 40, 'vec3(.8,.78,.72)', '.2'),
+      // Sucre : presque du sel, à peine plus crème. Limaille : presque du poivre, mais grise et brillante.
+      this.grainMesh(new T.BoxGeometry(0.15, 0.17, 0.2), 'vC=mix(vec3(.93,.80,.62),vec3(1.,.90,.74),sd);', '#ffffff', 140, 'vec3(.72,.73,.76)', 'vec3(.33,.31,.27)'),
+      this.grainMesh(new T.OctahedronGeometry(0.11, 0).scale(0.75, 0.6, 1.7), 'vC=mix(vec3(.10,.13,.17),vec3(.24,.29,.35),sd);', '#dfefff', 110, 'vec3(.9,.95,1.05)', '.18'),
     ];
   }
 
@@ -171,9 +204,9 @@ export class View {
     const data = new T.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
     data.setUsage(T.DynamicDrawUsage);
     g.setAttribute('iP', data);
-    const size = 'position*uG*(.82+.42*fract(fract(iP.w)*57.7))*(1.+.95*bit(iP.w,4.))';
+    const size = 'position*uG*(.82+.42*fract(fract(iP.w)*57.7))*(1.+.95*bit(iP.w,4.)+.75*bit(iP.w,8.))';
     // Grains gras : ambrés. Grains humides : sombres et bleutés.
-    const stain = 'if(bit(iP.w,1.)>.5)vC=vC*vec3(1.,.66,.12)+vec3(.13,.07,0.);if(bit(iP.w,2.)>.5)vC=vC*vec3(.36,.56,.8)+vec3(0.,.02,.06);';
+    const stain = 'if(bit(iP.w,1.)>.5)vC=vC*vec3(1.,.66,.12)+vec3(.13,.07,0.);if(bit(iP.w,2.)>.5)vC=vC*vec3(.36,.56,.8)+vec3(0.,.02,.06);if(bit(iP.w,8.)>.5)vC=mix(vec3(.42,.13,.01),vec3(.75,.30,.03),sd);';
     const m = new T.MeshPhongMaterial({ specular, shininess });
     m.customProgramCacheKey = () => color;
     m.onBeforeCompile = (s) => {
@@ -200,7 +233,7 @@ export class View {
   }
 
   uploadGrains(sim) {
-    const out = this.grains.map((g) => g.data.array), n = [0, 0, 0], { s, t, f, x, y, z, c, l } = sim;
+    const out = this.grains.map((g) => g.data.array), n = [0, 0, 0, 0, 0], { s, t, f, x, y, z, c, l } = sim;
     for (let i = 0; i < sim.N; i++) {
       if (s[i] === GONE) continue;
       if (s[i] === REST && sim.n[c[i]] - l[i] > 4) continue; // enfoui, donc invisible
@@ -255,9 +288,46 @@ export class View {
         d.renderOrder = 20 + i;
         tip.add(d);
       });
-      return { balloon, sieve, spoon, tip };
+
+      const magnet = group();
+      const arc = this.mesh(new T.TorusGeometry(0.85, 0.32, 16, 40, Math.PI), glaze(ghost ? '#a98be0' : '#e0322b'), ghost ? '#a98be0' : '#e0322b', magnet);
+      arc.position.y = 0.75;
+      for (const side of [-0.85, 0.85]) {
+        this.mesh(new T.CylinderGeometry(0.32, 0.32, 0.5, 20), glaze(ghost ? '#a98be0' : '#e0322b'), ghost ? '#a98be0' : '#e0322b', magnet).position.set(side, 0.5, 0);
+        this.mesh(new T.CylinderGeometry(0.33, 0.33, 0.42, 20), metal('#e8ecef'), '#eef1f3', magnet).position.set(side, 0.05, 0);
+      }
+
+      const ice = group();
+      const cube = this.mesh(new T.IcosahedronGeometry(1, 1), new T.MeshPhysicalMaterial({ color: ghost ? '#cdb8f2' : '#bfe9ff', transparent: true, opacity: 0.62, roughness: 0.06, clearcoat: 1, flatShading: true, envMapIntensity: 2.4 }), ghost ? '#cdb8f2' : '#bfe9ff', ice, { flatOpacity: 0.8 });
+
+      // Loupe : un verre cerclé, un rayon et une tache de lumière.
+      const lens = group(), glow = (opacity) => new T.MeshBasicMaterial({ color: ghost ? '#d9c4ff' : '#fff1a8', transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false });
+      const spot = new T.Mesh(new T.CircleGeometry(1, 48), glow(0.75));
+      spot.rotation.x = -Math.PI / 2;
+      spot.material.depthTest = false;
+      spot.renderOrder = 11;
+      const beam = new T.Mesh(new T.CylinderGeometry(1.5, 1, 4.2, 40, 1, true), glow(0.2));
+      beam.position.y = 2.1;
+      const rim = this.mesh(new T.TorusGeometry(1.55, 0.14, 14, 56), metal('#e2b64d'), '#e2b64d', lens);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 4.2;
+      const grip = this.mesh(new T.CapsuleGeometry(0.17, 1.9, 6, 14), glaze('#5b2a17'), '#5b2a17', lens);
+      grip.rotation.set(0, Math.PI / 4, Math.PI / 2, 'YXZ');
+      grip.position.set(2.1, 4.2, -2.1);
+      lens.add(spot, beam);
+      return { balloon, sieve, spoon, tip, magnet, ice, cube, lens, last: new T.Vector3(), hoop };
     });
 
+    this.squadViews = Array.from({ length: 5 }, (_, k) => {
+      const g = group(), color = ['#ff9f1c', '#2ec4b6', '#ff3d6e', '#8a5bd6', '#3a86ff'][k];
+      const m = this.mesh(new T.SphereGeometry(1.25, 32, 24), glaze(color, { roughness: 0.12, clearcoat: 1 }), color, g);
+      m.scale.y = 1.14;
+      return g;
+    });
+    this.pathView = new T.Line(new T.BufferGeometry(), new T.LineDashedMaterial({ color: '#ffffff', dashSize: 0.5, gapSize: 0.4, transparent: true, opacity: 0.85, depthTest: false }));
+    this.pathView.frustumCulled = false;
+    this.pathView.renderOrder = 13;
+    this.scene.add(this.pathView);
     const wet = () => new T.MeshPhysicalMaterial({ color: '#7fdcff', transparent: true, opacity: 0.4, roughness: 0.03, clearcoat: 1, envMapIntensity: 3, depthWrite: false });
     this.puddleViews = Array.from({ length: 6 }, () => {
       const m = this.mesh(new T.SphereGeometry(1, 72, 24, 0, Math.PI * 2, 0, Math.PI / 2), wet(), '#8fe0ff', this.scene, { cast: false, flatOpacity: 0.5 });
@@ -373,7 +443,7 @@ export class View {
   }
 
   updateTools(world) {
-    const t = world.time;
+    const t = world.time, st0 = world.stats;
     this.handViews.forEach((v, k) => {
       const h = k ? world.ghost : world.player, live = !k || !!world.echo, b = h.balloon, p = h.pan, st = world.stats;
       v.balloon.visible = live && b.visible;
@@ -385,14 +455,47 @@ export class View {
       v.sieve.visible = live && p.visible && p.kind === 'sieve';
       v.spoon.visible = live && p.visible && p.kind === 'spoon';
       for (const [m, r] of [[v.sieve, st.sieve.r], [v.spoon, st.spoon.r]]) if (m.visible) { m.position.set(p.x, p.y, p.z); m.scale.setScalar(r); }
-      v.tip.visible = k ? live && h.on && !['balloon', 'sieve', 'spoon'].includes(h.tool) : !!this.demoTip;
+      v.hoop.material.color.set(p.charged > 0 ? '#7fd0ff' : k ? '#a98be0' : this.flat ? '#d9a066' : '#c98a4b');
+
+      v.magnet.visible = live && h.magnet.visible;
+      if (v.magnet.visible) { v.magnet.position.set(h.magnet.x, h.magnet.y, h.magnet.z); v.magnet.scale.setScalar(st.magnet.r / 2); v.magnet.rotation.z = clamp(-h.vx * 0.015, -0.4, 0.4); }
+      const ice = h.ice;
+      v.ice.visible = live && ice.visible;
+      if (v.ice.visible) {
+        const size = iceSize(world, ice), dx = ice.x - v.last.x, dz = ice.z - v.last.z, d = Math.hypot(dx, dz);
+        if (d > 1e-4 && d < 4) v.cube.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(dz / d, 0, -dx / d), d / size));
+        v.last.set(ice.x, 0, ice.z);
+        v.ice.position.set(ice.x, ice.y, ice.z);
+        v.ice.scale.setScalar(size);
+      }
+      v.lens.visible = live && h.on && h.tool === 'lens';
+      if (v.lens.visible) { v.lens.position.set(h.x, PLATE.y + 0.7, h.z); v.lens.scale.set(st.lens, 1, st.lens); }
+      v.tip.visible = k ? live && h.on && !['balloon', 'sieve', 'spoon', 'magnet', 'ice', 'lens'].includes(h.tool) : !!this.demoTip;
       const at = k ? h : this.demoTip;
       if (v.tip.visible) { v.tip.position.set(at.x, PLATE.y + 0.6, at.z); v.tip.quaternion.copy(this.camera.quaternion); }
+    });
+
+    const squad = world.squad;
+    this.pathView.visible = !!squad && squad.pts.length > 1;
+    if (this.pathView.visible) {
+      if (this.pathView.userData.pts !== squad.pts || this.pathView.userData.n !== squad.pts.length) {
+        this.pathView.geometry.dispose();
+        this.pathView.geometry = new T.BufferGeometry().setFromPoints(squad.pts.map(([x, z]) => new T.Vector3(x, PLATE.y + 0.9, z)));
+        this.pathView.computeLineDistances();
+        this.pathView.userData = { pts: squad.pts, n: squad.pts.length };
+      }
+      this.pathView.material.opacity = 0.7 * Math.min(1, squad.life / 3);
+    }
+    this.squadViews.forEach((v, i) => {
+      const b = squad?.balls[i];
+      v.visible = !!b;
+      if (b) { v.position.set(b.x, b.y, b.z); v.scale.setScalar(st0.squad.size); }
     });
 
     this.puddleViews.forEach((m, i) => {
       const p = world.puddles[i];
       m.visible = !!p;
+      if (p) m.material.color.set(p.sugar > 40 ? '#f0c98a' : this.flat ? '#8fe0ff' : '#7fdcff');
       if (p) { m.position.set(p.x, PLATE.y + 0.02, p.z); m.scale.set(p.r * (1 + 0.012 * Math.sin(t * 7)), 0.5 + p.r * 0.16, p.r * (1 + 0.012 * Math.cos(t * 6))); }
     });
 

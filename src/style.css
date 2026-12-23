@@ -13,6 +13,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .zooming #hud button { pointer-events: none; }
 #top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 #count { font-weight: 800; font-size: clamp(26px, 8.2vw, 38px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+#count.long { font-size: clamp(20px, 5.9vw, 28px); line-height: 1.2; }
 #status { margin-top: 5px; }
 .track { height: 7px; border-radius: 4px; background: rgba(50, 25, 0, .2); overflow: hidden; }
 .track i { display: block; height: 100%; background: var(--teal); transform-origin: left; transform: scaleX(0); }
@@ -44,6 +45,10 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 #shop .none { background: rgba(255, 240, 212, .55); }
 
 #tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+/* Au-delà de dix outils, les deux rangées défilent. La colonne coupée au bord le montre. */
+#tools.many { grid-template-columns: none; grid-template-rows: 1fr 1fr; grid-auto-flow: column; grid-auto-columns: calc((100% - 30px) / 5.45); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; pointer-events: auto; margin: 0 -14px; padding: 0 14px; }
+#tools.many::-webkit-scrollbar { display: none; }
+#tools.many button { touch-action: pan-x; }
 #tools button { position: relative; overflow: hidden; min-height: 56px; border-radius: 16px; background: var(--ink); color: #ffe9c4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12.5px; padding: 0; transition: transform .15s; }
 #tools button:active { transform: scale(.94); }
 #tools button[aria-pressed=true] { background: #fff; color: var(--ink); font-weight: 700; }

@@ -16,7 +16,7 @@ const combo = (g, id) => g.state.combos.includes(id);
 // Aucun grain ne doit disparaître : tout est posé, en vol, porté, dissous ou dans un bloc.
 const accounted = (g) => {
   const w = g.world, s = w.sim;
-  const gone = s.s.reduce((n, v, i) => n + (v === GONE && s.t[i] !== 2), 0);
+  const gone = s.s.reduce((n, v, i) => n + (v === GONE && (s.t[i] < 2)), 0);
   const stored = w.puddles.reduce((n, p) => n + p.salt.length, 0) + w.blocks.reduce((n, b) => n + b.salt.length, 0) + (w.channel ? w.channel.flow.length : 0);
   assert.equal(gone, stored);
 };
@@ -279,6 +279,115 @@ test('le riz tombé dans un bol compte comme un intrus et n’empêche pas de fi
   assert.ok(g.log.some((e) => e[0] === 'batchDone'));
 });
 
+const kitchen = (matters, levels, extra) => at(3, levels, { matters, blocks: 0, ...extra });
+
+test('limaille : le ballon s’y trompe, l’aimant la prend seule et la jette', () => {
+  const g = kitchen(['iron'], { balloon: 3, magnet: 1 }), s = sim(g), before = s.census().iron;
+  g.world.setTool('balloon');
+  g.world.down(0, -1); run(g, 1);
+  assert.ok(g.world.player.balloon.held.some(([i]) => s.t[i] === 4));
+  g.world.up();
+  g.world.setTool('magnet');
+  g.world.down(-3, -3); run(g, 0.3);
+  for (const [x, z] of [[3, -3], [3, 0], [-3, 0], [-3, 2], [3, 2]]) { g.world.move(x, z); run(g, 0.5); }
+  const { held } = g.world.player.magnet;
+  assert.ok(held.length > 300 && held.every(([i]) => s.t[i] === 4), `${held.length} portés`);
+  g.world.up();
+  run(g, 2);
+  assert.ok(s.census().iron < before * 0.8);
+  assert.equal(s.bad[4], 0);
+  assert.ok(g.state.known.includes('iron'));
+});
+
+test('on ne finit pas un tas en laissant tous les intrus', () => {
+  const g = kitchen(['iron'], {}, { done: { good: [11900, 11900], bad: [0, 0] } });
+  run(g, 4);
+  assert.equal(g.world.ending, 0);
+  assert.ok(g.log.some((e) => e[0] === 'intruders'));
+});
+
+test('glaçon : il ramasse du sel en roulant et le dépose dans le bol', () => {
+  const g = kitchen([], { ice: 1 });
+  g.world.setTool('ice');
+  stroke(g, [[-3, -3], [3, -3], [3, 0], [-3, 0], [2, 2], SB], 12, 0.3);
+  run(g, 1.5);
+  assert.ok(sim(g).good[1] > 500, `sel : ${sim(g).good[1]}`);
+  assert.ok(sim(g).purity > 0.99);
+  accounted(g);
+});
+
+test('sucre : il fond avec le sel, la loupe le caramélise, le tamis le jette', () => {
+  const g = kitchen(['sugar'], { water: 1, lens: 2, sieve: 2 }), s = sim(g), before = s.census().sugar;
+  g.world.setTool('water');
+  g.world.down(-2, -2); run(g, 1.3); g.world.up();
+  assert.ok(g.world.puddles[0].sugar > 20);
+  run(g, 5);
+  g.world.setTool('lens');
+  for (let k = 0; k < 6; k++) stroke(g, [[-4, -4 + k * 1.4], [4, -4 + k * 1.4]], 8);
+  run(g, 1);
+  assert.ok(s.f.filter((f) => f & 8).length > 200);
+  assert.ok(g.state.known.includes('sugar'));
+  g.world.setTool('sieve');
+  for (let k = 0; k < 3; k++) stroke(g, Array.from({ length: 24 }, (_, q) => [q % 2 ? 1 : -1, -3 + k * 2]), 16);
+  run(g, 3);
+  assert.ok(s.census().sugar < before - 150, `sucre : ${s.census().sugar} sur ${before}`);
+});
+
+test('loupe : le poivre saute dans le sens du geste, jusqu’au bol', () => {
+  const g = kitchen([], { lens: 1 });
+  g.world.setTool('lens');
+  for (let k = 0; k < 8; k++) stroke(g, [[k - 2, -5], [k - 5, 4]], 10);
+  run(g, 2);
+  assert.ok(sim(g).good[0] > 300, `poivre : ${sim(g).good[0]}`);
+  assert.ok(sim(g).purity > 0.99);
+});
+
+test('combinaisons de la cuisine : cristaux, débâcle et tamis électrique', () => {
+  const g = kitchen([], { water: 1, lens: 1, ice: 1, sieve: 1, balloon: 2 });
+  g.world.setTool('water');
+  g.world.down(2, 1); run(g, 1.3); g.world.up();
+  g.world.setTool('lens');
+  g.world.down(2, 1); run(g, 0.3); g.world.up();
+  assert.ok(combo(g, 'crystal'));
+  assert.equal(g.world.puddles.length, 0);
+  accounted(g);
+  g.world.setTool('ice');
+  stroke(g, [[-3, -3], [2, -3], [-2, 0], [0, -1]], 12);
+  g.world.setTool('lens');
+  g.world.down(0, -1); run(g, 0.3); g.world.up();
+  assert.ok(combo(g, 'river'));
+  run(g, 20);
+  accounted(g);
+  assert.ok(sim(g).good[1] > 200, `sel : ${sim(g).good[1]}`);
+  g.world.setTool('balloon');
+  g.world.down(0, 0); run(g, 0.4); g.world.up();
+  g.world.setTool('sieve');
+  stroke(g, [[-3, -2], [0, 0], [2, 1], SB], 14, 1);
+  assert.ok(combo(g, 'grid'));
+  assert.ok(g.world.player.pan.held.length > 0, 'le poivre reste collé');
+});
+
+test('l’escadrille suit son trajet seule et rapporte du poivre', () => {
+  const g = kitchen([], { squad: 1 });
+  g.world.setTool('squad');
+  stroke(g, [[3, -4], [-3, -3], [3, -1], [-2, 1]], 18);
+  assert.equal(g.world.squad.balls.length, 3);
+  run(g, 50);
+  assert.equal(g.world.squad, null);
+  run(g, 2);
+  assert.ok(sim(g).good[0] > 1000, `poivre : ${sim(g).good[0]}`);
+  assert.equal(sim(g).purity, 1);
+  accounted(g);
+});
+
+test('une partie terminée sur la table reprend dans la cuisine', () => {
+  const g = at(2, { balloon: 4 }, { batch: 7, finished: true, matters: ['wet', 'oil'] });
+  assert.equal(g.state.scale, 3);
+  assert.equal(g.state.batch, 0);
+  assert.equal(g.state.finished, false);
+  assert.equal(g.world.matters.length, 0);
+});
+
 test('un tas propre passe au suivant, puis à l’échelle suivante, puis à la fin', () => {
   const g = at(0, {}, { batch: 1, done: { good: [1230, 1230], bad: [0, 0] } });
   run(g, 5);
@@ -287,7 +396,7 @@ test('un tas propre passe au suivant, puis à l’échelle suivante, puis à la 
   assert.equal(sim(g).done, 2500);
   assert.equal(g.next(), true);
   assert.equal(g.state.scale, 1);
-  const last = at(2, {}, { batch: SCALES[2].batches - 1 });
+  const last = at(SCALES.length - 1, {}, { batch: SCALES.at(-1).batches - 1 });
   last.next();
   assert.ok(last.state.finished);
 });

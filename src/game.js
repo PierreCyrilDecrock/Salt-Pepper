@@ -1,6 +1,7 @@
 // Partie en cours : échelles, tas, monnaies, achats, carnet et sauvegarde.
-import { SCALES, UPGRADES, MATTERS, MATTER_GAIN, PEPPER, SALT, RICE, purityGain } from './config.js';
+import { SCALES, UPGRADES, MATTERS, MATTER_GAIN, PEPPER, SALT, purityGain } from './config.js';
 import { World } from './world.js';
+import { CORN } from './sim.js';
 
 const KEY = 'sel-et-poivre:v1';
 
@@ -24,6 +25,10 @@ export class Game {
     this.storage = storage;
     this.emit = emit;
     this.state = load(storage);
+    // Une partie terminée avant l'ajout d'une échelle reprend sur la nouvelle.
+    if (this.state.finished && this.state.scale + 1 < SCALES.length) {
+      Object.assign(this.state, { finished: false, awarded: false, scale: this.state.scale + 1, batch: 0, done: null, blocks: null, matters: null, rest: null });
+    }
     this.boost = 0; // secondes restantes de gains doublés
     this.start();
   }
@@ -55,9 +60,10 @@ export class Game {
   onWorld(name, ...args) {
     const s = this.state;
     if (name === 'sort') {
-      if (args[0] === RICE) return;
+      if (args[0] > SALT) return;
       s.sorted += this.perDot;
-      if (args[1]) this.earn(args[0], this.perDot * purityGain(this.world.sim.purity) * (1 + MATTER_GAIN * s.matters.length) * (this.boost > 0 ? 2 : 1));
+      const crystal = args[0] === SALT && args[2] & CORN ? 3 : 1;
+      if (args[1]) this.earn(args[0], this.perDot * crystal * purityGain(this.world.sim.purity) * (1 + MATTER_GAIN * s.matters.length) * (this.boost > 0 ? 2 : 1));
     }
     if (name === 'combo') {
       if (s.combos.includes(args[0])) return;
